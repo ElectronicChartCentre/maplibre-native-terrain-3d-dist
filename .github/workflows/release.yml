@@ -1,0 +1,107 @@
+name: Release MapLibre Terrain for iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-26
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: maplibre/maplibre-native
+          ref: refs/heads/feature/terrain-3d
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Record upstream commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build the iOS XCFramework
+        shell: bash
+        run: |
+          bazelisk build --compilation_mode=opt --//:renderer=metal --//:plugins=false \
+            --features=dead_strip,thin_lto --objc_enable_binary_stripping --apple_generate_dsym \
+            //platform/ios:MapLibre.dynamic --embed_label="maplibre_ios_$(cat platform/ios/VERSION)"
+          bazel_bin=$(bazelisk info --compilation_mode=opt bazel-bin)
+          asset=MapLibre.dynamic.xcframework.zip
+          cp "$bazel_bin/platform/ios/$asset" "$asset"
+          chmod u+w "$asset"
+          zip "$asset" LICENSE.md
+          unzip -tq "$asset"
+
+      - name: Check iOS device and simulator slices
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from zipfile import ZipFile
+
+          with ZipFile("MapLibre.dynamic.xcframework.zip") as archive:
+              root = "MapLibre.xcframework"
+              info = plistlib.loads(archive.read(f"{root}/Info.plist"))
+              variants = set()
+              for library in info["AvailableLibraries"]:
+                  if library["SupportedPlatform"] != "ios" or "arm64" not in library["SupportedArchitectures"]:
+                      continue
+                  path = f"{root}/{library['LibraryIdentifier']}/{library['LibraryPath']}"
+                  archive.getinfo(f"{path}/MapLibre")
+                  variants.add(library.get("SupportedPlatformVariant", "device"))
+              if not {"device", "simulator"} <= variants:
+                  raise SystemExit("XCFramework must contain arm64 iOS device and simulator slices")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maplibre-ios
+          path: MapLibre.dynamic.xcframework.zip
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: maplibre-ios
+          path: ${{ runner.temp }}/maplibre-ios
+
+      - name: Tag and publish the Swift package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_DIR: ${{ runner.temp }}/maplibre-ios
+        shell: bash
+        run: |
+          version="0.${GITHUB_RUN_NUMBER}.$((GITHUB_RUN_ATTEMPT - 1))"
+          asset=MapLibre.dynamic.xcframework.zip
+          asset_path="$ASSET_DIR/$asset"
+          checksum=$(sha256sum "$asset_path" | cut -d ' ' -f 1)
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$version/$asset"
+          sed -e "s|@ASSET_URL@|$url|" -e "s|@CHECKSUM@|$checksum|" Package.swift.in > Package.swift
+
+          git add Package.swift
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Package MapLibre Terrain $version from $SOURCE_SHA"
+          git push origin "HEAD:refs/tags/$version"
+
+          notes="$RUNNER_TEMP/maplibre-release-notes.md"
+          printf 'Built from `feature/terrain-3d` at [%s](https://github.com/maplibre/maplibre-native/commit/%s).\n\n[Build log](%s/%s/actions/runs/%s)\n' \
+            "$SOURCE_SHA" "$SOURCE_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$notes"
+          gh release create "$version" "$asset_path" --verify-tag --title "MapLibre Terrain $version" --notes-file "$notes"
+          printf 'Published package `%s` from `%s`.\n' "$version" "$SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
