@@ -6,23 +6,56 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: maplibre-terrain-ios-release
+  cancel-in-progress: false
+
 jobs:
-  build:
+  check:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     outputs:
-      source_sha: ${{ steps.source.outputs.sha }}
+      source_sha: ${{ steps.upstream.outputs.sha }}
+      should_build: ${{ steps.upstream.outputs.should_build }}
+    steps:
+      - name: Check for a published build of the latest upstream commit
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          upstream=https://github.com/maplibre/maplibre-native
+          source_sha=$(git ls-remote --exit-code "$upstream.git" refs/heads/feature/terrain-3d | cut -f 1)
+          commit_link="[$source_sha]($upstream/commit/$source_sha)"
+          release=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg link "$commit_link" '
+              first(.[][] | select(
+                (.draft | not) and
+                ((.body // "") | contains($link)) and
+                any(.assets[]; .name == "MapLibre.dynamic.xcframework.zip" and .state == "uploaded")
+              ) | .tag_name) // empty
+            ')
+
+          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
+          if [[ -n "$release" ]]; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            printf 'Skipped build. Commit `%s` is already available in release `%s`.\n' \
+              "$source_sha" "$release" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: maplibre/maplibre-native
-          ref: refs/heads/feature/terrain-3d
+          ref: ${{ needs.check.outputs.source_sha }}
           submodules: recursive
           persist-credentials: false
-
-      - name: Record upstream commit
-        id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Build the iOS XCFramework
         shell: bash
@@ -66,12 +99,12 @@ jobs:
           overwrite: true
 
   publish:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+      SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

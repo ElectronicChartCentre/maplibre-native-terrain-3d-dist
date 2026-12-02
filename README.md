@@ -9,9 +9,9 @@ This repository distributes iOS builds from MapLibre Native’s [`feature/terrai
 
 1. Put this repository in your GitHub organization, make it public, and push these files to its default branch.
 2. In the repository’s **Settings → Collaborators and teams**, grant **Write** or higher only to trusted organization members or teams. GitHub requires repository write access to run a [manual workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). Public visitors can download the package and view workflow logs. Outside collaborators with write access can also dispatch workflows, so give them **Read** or **Triage** access if needed.
-3. Open **Actions → Release MapLibre Terrain for iOS → Run workflow** and select the default branch. The macOS runner checks out the current upstream branch tip when the build starts, builds the Metal XCFramework, and checks for iOS device and Apple Silicon simulator slices.
+3. Open **Actions → Release MapLibre Terrain for iOS → Run workflow** and select the default branch. A Linux job checks the current upstream commit and skips the macOS build if that commit already has a published release with an XCFramework. Otherwise, the macOS runner builds that exact commit and checks the Metal XCFramework for iOS device and Apple Silicon simulator slices.
 
-On success, GitHub publishes a release and a matching Swift package tag such as `0.1.0`. The release notes record the upstream commit and link to the build. Each new dispatch gets its own version. Reruns use the next patch number for that dispatch. The workflow uses the built-in GitHub token to create tags and releases. Repository or organization rules must allow it to create release tags.
+On success, GitHub publishes a release and a matching Swift package tag such as `0.1.0`. The release notes record the upstream commit and link to the build. The workflow uses the built-in GitHub token to create tags and releases. Repository or organization rules must allow it to create release tags.
 
 ## Add to Xcode
 
