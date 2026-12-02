@@ -1,5 +1,8 @@
 # MapLibre Terrain for iOS
 
+> [!WARNING]
+> This is an unofficial, temporary Swift package for testing `feature/terrain-3d` on iOS until the branch is merged into MapLibre Native’s `main` branch.
+
 This repository distributes iOS builds from MapLibre Native’s [`feature/terrain-3d` branch](https://github.com/maplibre/maplibre-native/tree/feature/terrain-3d) via Swift Package Manager.
 
 ## Build and publish
