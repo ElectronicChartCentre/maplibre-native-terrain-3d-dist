@@ -123,7 +123,14 @@ jobs:
           ASSET_DIR: ${{ runner.temp }}/maplibre-ios
         shell: bash
         run: |
-          version="0.${GITHUB_RUN_NUMBER}.$((GITHUB_RUN_ATTEMPT - 1))"
+          latest_version=$(git ls-remote --refs --tags --sort=-version:refname origin |
+            awk '$2 ~ /^refs\/tags\/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !found {
+              sub(/^refs\/tags\//, "", $2)
+              print $2
+              found = 1
+            }')
+          IFS=. read -r major minor _ <<< "${latest_version:-0.0.0}"
+          version="$major.$((minor + 1)).0"
           asset=MapLibre.dynamic.xcframework.zip
           asset_path="$ASSET_DIR/$asset"
           checksum=$(sha256sum "$asset_path" | cut -d ' ' -f 1)

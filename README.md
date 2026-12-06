@@ -15,7 +15,7 @@ A Linux job checks the current upstream commit and skips the macOS build if that
 
 GitHub may disable the schedule after 60 days without activity in this public repository. If that happens, re-enable the workflow from the **Actions** tab. [GitHub’s schedule rules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
-On success, GitHub publishes a release and a matching Swift package tag such as `0.1.0`. The release notes record the upstream commit and link to the build. The workflow uses the built-in GitHub token to create tags and releases. Repository or organization rules must allow it to create release tags.
+On success, GitHub publishes a release and a matching Swift package tag, starting at `0.1.0`. Each new upstream build increments the minor version from the highest existing package tag. Skipped checks leave the version unchanged. The release notes record the upstream commit and link to the build. The workflow uses the built-in GitHub token to create tags and releases. Repository or organization rules must allow it to create release tags.
 
 ## Add to Xcode
 
